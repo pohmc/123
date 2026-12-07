@@ -1,0 +1,322 @@
+#define _CRT_SECURE_NO_WARNINGS // Должно быть строго первой строкой!
+#include <stdio.h>
+#include <stdlib.h>
+#include <locale.h>
+#include <string.h>
+#include <time.h>          /* <-- добавлено для srand/rand */
+
+#define SIZE 10
+#define MAX_SHIPS 10
+
+struct Ship {
+    int x, y;
+    int size;
+    int isVertical;
+};
+
+char myField[SIZE][SIZE];
+char markField[SIZE][SIZE];
+
+struct Ship fleet[MAX_SHIPS];
+int shipCount;
+
+/* ---------- Очистка консоли ---------- */
+void clearScreen() {
+#ifdef _WIN32
+    system("cls");
+#else
+    system("clear");
+#endif
+}
+
+/* ---------- Инициализация ---------- */
+void initFields() {
+    for (int i = 0; i < SIZE; i++)
+        for (int j = 0; j < SIZE; j++) {
+            myField[i][j] = '.';
+            markField[i][j] = '.';
+        }
+}
+
+/* ---------- Печать одного поля ---------- */
+void printOneField(char f[SIZE][SIZE], const char* title) {
+    printf("--- %s ---\n", title);
+    printf("   а б в г д е ж з и к\n");
+    for (int i = 0; i < SIZE; i++) {
+        printf("%2d ", i);
+        for (int j = 0; j < SIZE; j++)
+            printf("%c ", f[i][j]);
+        printf("\n");
+    }
+}
+
+/* ---------- Печать обоих полей ---------- */
+void printBothFields() {
+    printOneField(markField, "ПОЛЕ ОТМЕТОК (ваши выстрелы)");
+    printf("\n");
+    printOneField(myField, "ВАШИ КОРАБЛИ");
+}
+
+/* ---------- Проверка, можно ли поставить корабль ---------- */
+int canPlace(int x, int y, int size, int vertical) {
+    for (int k = 0; k < size; k++) {
+        int cx = x + (vertical ? k : 0);
+        int cy = y + (vertical ? 0 : k);
+
+        if (cx < 0 || cx >= SIZE || cy < 0 || cy >= SIZE) return 0;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                int nx = cx + dx, ny = cy + dy;
+                if (nx >= 0 && nx < SIZE && ny >= 0 && ny < SIZE) {
+                    if (myField[nx][ny] == '#') return 0;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+/* ---------- Безопасный ввод целого ---------- */
+int readInt(const char* prompt, int minV, int maxV) {
+    char buf[64];
+    while (1) {
+        printf("%s", prompt);
+        if (!fgets(buf, sizeof(buf), stdin)) {
+            printf("Ошибка ввода.\n");
+            continue;
+        }
+        int v;
+        char extra;
+        if (sscanf(buf, "%d %c", &v, &extra) != 1) {
+            printf("Ошибка: нужно ввести одно число.\n");
+            continue;
+        }
+        if (v < minV || v > maxV) {
+            printf("Ошибка: число должно быть от %d до %d.\n", minV, maxV);
+            continue;
+        }
+        return v;
+    }
+}
+
+/* ---------- Безопасный ввод столбца ---------- */
+int readColumn(const char* prompt) {
+    const char* lower = "абвгдежзик";
+    const char* upper = "АБВГДЕЖЗИК";
+    char buf[64];
+
+    while (1) {
+        printf("%s", prompt);
+        if (!fgets(buf, sizeof(buf), stdin)) {
+            printf("Ошибка ввода.\n");
+            continue;
+        }
+        size_t len = strlen(buf);
+        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
+            buf[--len] = '\0';
+
+        int i = 0;
+        while (buf[i] == ' ' || buf[i] == '\t') i++;
+
+        if (buf[i] == '\0') {
+            printf("Ошибка: пустой ввод.\n");
+            continue;
+        }
+
+        char c = buf[i];
+        int idx = -1;
+        for (int k = 0; k < SIZE; k++) {
+            if (c == lower[k] || c == upper[k]) {
+                idx = k;
+                break;
+            }
+        }
+
+        if (idx < 0) {
+            printf("Ошибка: буква должна быть от а до к (без ё, й).\n");
+            continue;
+        }
+        return idx;
+    }
+}
+
+/* ---------- Пауза ---------- */
+void pressEnter() {
+    char tmp[64];
+    fgets(tmp, sizeof(tmp), stdin);
+}
+
+/* ---------- Ручная расстановка кораблей ---------- */
+void placeShips() {
+    int n = readInt("Сколько кораблей расставить? (1..10): ", 1, MAX_SHIPS);
+    shipCount = n;
+
+    for (int i = 0; i < n; i++) {
+        int ok = 0;
+        while (!ok) {
+            printf("\n--- Корабль №%d ---\n", i + 1);
+            printOneField(myField, "ВАШИ КОРАБЛИ");
+            printf("\n");
+
+            int x = readInt("Строка (0..9): ", 0, 9);
+            int y = readColumn("Столбец (а..к): ");
+            int sz = readInt("Сколько палуб (1..4)? ", 1, 4);
+
+            int vert = 0;
+            if (sz > 1) {
+                vert = readInt("Направление (0 - горизонт., 1 - вертикально): ", 0, 1);
+            }
+
+            if (!canPlace(x, y, sz, vert)) {
+                printf("Нельзя: выход за границы или пересечение!\n");
+                continue;
+            }
+
+            fleet[i].x = x;
+            fleet[i].y = y;
+            fleet[i].size = sz;
+            fleet[i].isVertical = vert;
+
+            for (int k = 0; k < sz; k++) {
+                int cx = x + (vert ? k : 0);
+                int cy = y + (vert ? 0 : k);
+                myField[cx][cy] = '#';
+            }
+            ok = 1;
+
+            printf("\nКорабль №%d поставлен.\n", i + 1);
+            printOneField(myField, "ВАШИ КОРАБЛИ");
+        }
+    }
+}
+
+/* ---------- СЛУЧАЙНАЯ РАССТАНОВКА КОРАБЛЕЙ ---------- */
+/* Расставляет n кораблей случайно.
+   Размеры чередуются 4,3,3,2,2,2,1,... но не больше 4 палуб.
+   Если корабль не удаётся поставить за 1000 попыток —
+   уменьшаем размер (защита от вечного цикла).                */
+void randomPlaceShips() {
+    int n = readInt("Сколько кораблей расставить? (1..10): ", 1, MAX_SHIPS);
+    shipCount = n;
+
+    /* Шаблон размеров: как в классическом «морском бое» */
+    /* 4,3,3,2,2,2,1,1,1,1 — при n=10 */
+    int defaultSizes[MAX_SHIPS] = { 4, 3, 3, 2, 2, 2, 1, 1, 1, 1 };
+
+    for (int i = 0; i < n; i++) {
+        int sz = defaultSizes[i];
+        int placed = 0;
+        int attempts = 0;
+
+        while (!placed) {
+            int vert = rand() % 2;
+            int x = rand() % SIZE;
+            int y = rand() % SIZE;
+
+            if (canPlace(x, y, sz, vert)) {
+                fleet[i].x = x;
+                fleet[i].y = y;
+                fleet[i].size = sz;
+                fleet[i].isVertical = vert;
+
+                for (int k = 0; k < sz; k++) {
+                    int cx = x + (vert ? k : 0);
+                    int cy = y + (vert ? 0 : k);
+                    myField[cx][cy] = '#';
+                }
+                placed = 1;
+            }
+
+            attempts++;
+            /* Если долго не получается — уменьшаем размер */
+            if (attempts > 1000 && sz > 1) {
+                sz--;
+                attempts = 0;
+            }
+            /* Совсем не получается — ставим однопалубный в любое свободное место */
+            if (attempts > 5000) {
+                int found = 0;
+                for (int r = 0; r < SIZE && !found; r++)
+                    for (int c = 0; c < SIZE && !found; c++)
+                        if (canPlace(r, c, 1, 0)) {
+                            fleet[i].x = r;
+                            fleet[i].y = c;
+                            fleet[i].size = 1;
+                            fleet[i].isVertical = 0;
+                            myField[r][c] = '#';
+                            found = 1;
+                            placed = 1;
+                        }
+                if (!found) {
+                    printf("Не удалось разместить корабль №%d — поле переполнено!\n", i + 1);
+                    shipCount = i;
+                    return;
+                }
+            }
+        }
+    }
+
+    printf("\nСлучайная расстановка выполнена.\n");
+    printOneField(myField, "ВАШИ КОРАБЛИ");
+}
+
+/* ---------- Один выстрел ---------- */
+void oneShot() {
+    int x = readInt("\nСтрока выстрела (0..9, -1 для выхода): ", -1, 9);
+    if (x == -1) {
+        printf("Выход.\n");
+        exit(0);
+    }
+
+    int y = readColumn("Столбец выстрела (а..к): ");
+
+    if (markField[x][y] != '.') {
+        printf("Эта клетка уже отмечена! (там '%c')\n", markField[x][y]);
+        return;
+    }
+
+    int r = readInt("Результат (1 - попал 'X', 0 - мимо 'o'): ", 0, 1);
+    markField[x][y] = (r == 1) ? 'X' : 'o';
+
+    printf("Отмечено: (%d, %c) = %c\n", x, 'а' + y, markField[x][y]);
+}
+
+int main() {
+    system("chcp 1251 > nul");
+    setlocale(LC_ALL, "Russian");
+    srand((unsigned)time(NULL));   /* <-- инициализация ГСЧ */
+
+    initFields();
+
+    /* ===== Выбор способа расстановки ===== */
+    clearScreen();
+    printf("===== РАССТАНОВКА КОРАБЛЕЙ =====\n\n");
+    int mode = readInt("1 - вручную, 2 - случайно: ", 1, 2);
+
+    if (mode == 2)
+        randomPlaceShips();
+    else
+        placeShips();
+
+    printf("\nРасстановка завершена!\n");
+    pressEnter();
+
+    /* ===== Блокнот отметок ===== */
+    int shotNum = 0;
+    while (1) {
+        clearScreen();
+        printf("=========== ЛИСТОК ОТМЕТОК ===========\n\n");
+        printBothFields();
+        printf("\nВыстрелов отмечено: %d\n", shotNum);
+        printf("(для выхода введите -1 в строке)\n");
+
+        oneShot();
+        shotNum++;
+
+        printf("\nНажмите Enter для следующего выстрела...\n");
+        pressEnter();
+    }
+
+    return 0;
+}
